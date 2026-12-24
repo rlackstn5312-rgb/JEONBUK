@@ -53,7 +53,7 @@ def scrape_site(region, url):
             title = a_tag.get_text(strip=True)
 
             # 핵심 조건: '음악' 키워드 필수 포함
-            if "음악" not in title:
+            #if "음악" not in title:
                 continue
 
             href = a_tag.get("href", "")
