@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>전북 음악 교사·강사 채용 공고</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", sans-serif; background: #f5f7fa; color: #222; margin: 0; padding: 20px; }
+        .container { max-width: 1100px; margin: 0 auto; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+        h1 { margin: 0 0 8px 0; font-size: 24px; }
+        .meta { color: #666; font-size: 14px; margin-bottom: 20px; }
+        .filters { margin-bottom: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+        .filter-btn { border: 1px solid #ddd; background: #fff; padding: 6px 12px; border-radius: 20px; cursor: pointer; font-size: 13px; }
+        .filter-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        th, td { padding: 12px 10px; border-bottom: 1px solid #eee; text-align: left; }
+        th { background: #f8fafc; font-weight: 600; color: #444; }
+        a { color: #1d4ed8; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .badge { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+        .badge.region { background: #e0f2fe; color: #0369a1; }
+        .badge.type { background: #fef3c7; color: #b45309; margin-right: 6px; }
+        .btn { display: inline-block; padding: 5px 10px; background: #2563eb; color: #fff !important; border-radius: 6px; font-size: 12px; text-decoration: none !important; }
+        .btn:hover { background: #1d4ed8; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎵 전북 음악 교사·시간강사 채용 공고</h1>
+        <div class="meta">마지막 자동 업데이트: 2026-12-24 14:51 KST | 총 0건</div>
+
+        <div class="filters" id="filters">
+            <button class="filter-btn active" onclick="filterRegion('전체', this)">전체</button>
+            <button class="filter-btn" onclick="filterRegion('전주', this)">전주</button>
+            <button class="filter-btn" onclick="filterRegion('완주', this)">완주</button>
+            <button class="filter-btn" onclick="filterRegion('익산', this)">익산</button>
+            <button class="filter-btn" onclick="filterRegion('군산', this)">군산</button>
+            <button class="filter-btn" onclick="filterRegion('임실', this)">임실</button>
+            <button class="filter-btn" onclick="filterRegion('진안', this)">진안</button>
+            <button class="filter-btn" onclick="filterRegion('장수', this)">장수</button>
+            <button class="filter-btn" onclick="filterRegion('무주', this)">무주</button>
+            <button class="filter-btn" onclick="filterRegion('부안', this)">부안</button>
+            <button class="filter-btn" onclick="filterRegion('고창', this)">고창</button>
+            <button class="filter-btn" onclick="filterRegion('남원', this)">남원</button>
+            <button class="filter-btn" onclick="filterRegion('순창', this)">순창</button>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th style="width: 8%;">지역</th>
+                    <th style="width: 15%;">학교명</th>
+                    <th style="width: 52%;">공고 제목</th>
+                    <th style="width: 13%;">날짜</th>
+                    <th style="width: 12%;">원문 링크</th>
+                </tr>
+            </thead>
+            <tbody id="job-list">
+                
+        <tr>
+            <td colspan="5" style="text-align:center; padding: 40px; color: #666;">
+                현재 수집된 '음악' 관련 채용 공고가 없습니다.
+            </td>
+        </tr>
+        
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        function filterRegion(region, btn) {
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            document.querySelectorAll('#job-list tr').forEach(row => {
+                if (region === '전체' || row.dataset.region === region) {
+                    row.style.display = '';
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+        }
+    </script>
+</body>
+</html>
