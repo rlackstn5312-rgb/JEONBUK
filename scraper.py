@@ -54,7 +54,7 @@ def scrape_site(region, url):
 
             # 핵심 조건: '음악' 키워드 필수 포함
             #if "음악" not in title:
-                continue
+            #    continue
 
             href = a_tag.get("href", "")
             # 자바스크립트 링크인 경우 게시판 메인으로 연결, 일반 링크면 전체 URL 조합
