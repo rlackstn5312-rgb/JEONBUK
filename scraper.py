@@ -1,4 +1,6 @@
 import html
+import json
+import os
 import re
 import time
 import requests
@@ -10,10 +12,26 @@ import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # ===== 여기서 조건을 쉽게 바꿀 수 있습니다 =====
-REQUIRED_KEYWORD = "음악"     # 제목에 반드시 포함되어야 하는 단어
-EXCLUDE_KEYWORDS = []         # 제외하고 싶은 단어 예: ["교육공무직", "방과후"]
-MAX_PAGES = 5                 # 각 교육청에서 몇 페이지까지 예전 공고를 찾을지 설정 (예: 5 또는 10)
+REQUIRED_KEYWORD = "음악"        # 제목 또는 본문/첨부파일명에 포함되어야 하는 단어
+EXCLUDE_KEYWORDS = []            # 제목에 있으면 무조건 제외할 단어 예: ["방과후"]
+MAX_PAGES = 5                    # 목록을 확인할 최대 페이지 수
+DETAIL_MAX_PAGES = 2             # 본문까지 들어가서 확인할 최신 페이지 수 (1~2페이지)
+MAX_DETAIL_FETCHES_PER_RUN = 100 # 1회 실행당 본문 검사 최대 건수 (차단 방지)
+DETAIL_DELAY = 0.4               # 본문 요청 사이 대기 시간(초)
+CACHE_FILE = "cache.json"        # 이미 확인한 글 기록 파일
 # ===============================================
+
+# 본문 검사를 시도할 제목 키워드 (이 중 하나라도 제목에 있어야 상세 글로 들어감)
+DETAIL_CANDIDATE_KEYWORDS = [
+    "기간제", "시간강사", "교사", "강사", "채용", "모집", "임용", "선발", "교원"
+]
+
+# 본문 검사를 건너뛸 비관련 직군 키워드 (단, 제목에 '교사/시간강사/교원'이 함께 있으면 건너뛰지 않음)
+DETAIL_SKIP_KEYWORDS = [
+    "조리", "운전", "시설", "당직", "청소", "미화", "경비", "배식",
+    "영양", "사서", "행정", "방호", "통학", "돌봄전담", "늘봄실무",
+    "특수교육지도", "교육공무직", "실무사", "실무원", "공무직"
+]
 
 # 수집할 12개 교육지원청 목록
 SITES = [
@@ -40,23 +58,116 @@ PAGE_FIELD_RE = re.compile(
     re.I,
 )
 
+BODY_SELECTORS = [
+    ".board_view", ".bbs_view", ".view_wrap", ".view_area",
+    ".board-view", ".bbs-view", ".view_con", ".view_cont",
+    ".board_cont", ".ntt_cn", "#board_view", "#bbs_view",
+    ".sub_contents", "#contents", "#content", "main", "article"
+]
+
+
+def get_today_kst():
+    kst = timezone(timedelta(hours=9))
+    return datetime.now(kst).strftime("%Y-%m-%d")
+
+
+def load_cache():
+    if not os.path.exists(CACHE_FILE):
+        return {"checked": {}}
+    try:
+        with open(CACHE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            if isinstance(data, dict) and isinstance(data.get("checked"), dict):
+                return data
+    except Exception as e:
+        print(f"캐시 파일 읽기 오류(새로 생성합니다): {e}")
+    return {"checked": {}}
+
+
+def save_cache(cache):
+    """오래된 기록(120일 초과 또는 3000건 초과)을 정리해 cache.json에 저장"""
+    checked = cache.get("checked", {})
+    kst = timezone(timedelta(hours=9))
+    cutoff = (datetime.now(kst) - timedelta(days=120)).strftime("%Y-%m-%d")
+
+    items = [
+        (k, v) for k, v in checked.items()
+        if isinstance(v, dict) and v.get("checked_at", "9999-99-99") >= cutoff
+    ]
+    items.sort(key=lambda kv: kv[1].get("checked_at", ""), reverse=True)
+    cache["checked"] = dict(items[:3000])
+
+    with open(CACHE_FILE, "w", encoding="utf-8") as f:
+        json.dump(cache, f, ensure_ascii=False, indent=2)
+
+
+def make_cache_key(region, title, date_str, link, board_url):
+    if link and link != board_url:
+        return f"{region}|{link}"
+    return f"{region}|{title}|{date_str}"
+
 
 def extract_school_name(title):
-    """제목에서 학교명(OO초, OO중, OO고 등) 추출 시도"""
     match = re.search(r"([가-힣A-Za-z0-9]+(?:초등학교|중학교|고등학교|특수학교|초|중|고))", title)
     return match.group(1) if match else "-"
 
 
 def extract_date(text):
-    """YYYY-MM-DD, YYYY.MM.DD, YYYY/MM/DD 형태의 날짜 추출 및 표준화"""
     match = re.search(r"\d{4}[-./]\d{2}[-./]\d{2}", text)
     if not match:
         return "-"
     return match.group(0).replace(".", "-").replace("/", "-")
 
 
+def should_check_detail(title):
+    """상세 글 본문을 열어볼 가치가 있는 채용 공고인지 1차 판별"""
+    if not any(k in title for k in DETAIL_CANDIDATE_KEYWORDS):
+        return False
+    has_skip = any(k in title for k in DETAIL_SKIP_KEYWORDS)
+    has_teacher = any(k in title for k in ("교사", "시간강사", "교원"))
+    if has_skip and not has_teacher:
+        return False
+    return True
+
+
+def fetch_detail_has_music(session, link):
+    """상세 공고 페이지의 본문과 첨부파일 이름에 REQUIRED_KEYWORD가 있는지 확인"""
+    try:
+        res = session.get(link, headers=HEADERS, timeout=15, verify=False)
+        if res.status_code != 200:
+            return None
+        res.encoding = "utf-8"
+        soup = BeautifulSoup(res.text, "html.parser")
+
+        for tag in soup.select("script, style, noscript, header, footer, nav"):
+            tag.decompose()
+
+        text_parts = []
+        for selector in BODY_SELECTORS:
+            node = soup.select_one(selector)
+            if node:
+                txt = node.get_text(" ", strip=True)
+                if len(txt) >= 20:
+                    text_parts.append(txt)
+                    break
+
+        # 첨부파일 이름도 별도로 수집해 누락 방지
+        attach_nodes = soup.select("a[href*='down' i], a[href*='file' i], .file, .attach, [class*='file']")
+        for node in attach_nodes:
+            txt = node.get_text(" ", strip=True)
+            if txt:
+                text_parts.append(txt)
+
+        if not text_parts:
+            text_parts.append(soup.get_text(" ", strip=True))
+
+        combined = " ".join(text_parts)
+        return REQUIRED_KEYWORD in combined
+    except Exception:
+        return None
+
+
 def get_row_titles(soup):
-    """페이지 내 게시물 제목 집합 반환 (다음 페이지 이동 여부 확인용)"""
     titles = set()
     for row in soup.select("table tbody tr"):
         a_tag = row.select_one("a")
@@ -67,9 +178,11 @@ def get_row_titles(soup):
     return titles
 
 
-def parse_jobs_from_soup(soup, region, url, seen_jobs):
-    """현재 페이지에서 '음악' 공고만 추출"""
+def parse_jobs_from_soup(soup, region, url, page_num, seen_jobs, session, cache, detail_state, stats):
     found = []
+    checked_map = cache["checked"]
+    today = get_today_kst()
+
     for row in soup.select("table tbody tr"):
         a_tag = row.select_one("a")
         if not a_tag:
@@ -79,27 +192,60 @@ def parse_jobs_from_soup(soup, region, url, seen_jobs):
         if not title:
             continue
 
-        # 핵심 조건: '음악' 필수 포함 & 제외 키워드 필터링
-        if REQUIRED_KEYWORD not in title:
-            continue
         if any(bad in title for bad in EXCLUDE_KEYWORDS):
             continue
 
         row_text = row.get_text(" ", strip=True)
         date_str = extract_date(row_text)
 
-        # 중복 공고 방지
         job_key = (region, title, date_str)
         if job_key in seen_jobs:
             continue
-        seen_jobs.add(job_key)
 
         href = (a_tag.get("href") or "").strip()
-        if href.startswith("javascript") or not href or href.startswith("#"):
-            link = url
-        else:
-            link = urljoin(url, href)
+        is_direct_link = bool(href) and not href.lower().startswith("javascript") and not href.startswith("#")
+        link = urljoin(url, href) if is_direct_link else url
 
+        cache_key = make_cache_key(region, title, date_str, link, url)
+        match_source = None
+
+        # 1) 제목에 '음악'이 바로 들어있는 경우 (본문 접속 불필요)
+        if REQUIRED_KEYWORD in title:
+            match_source = "title"
+            checked_map[cache_key] = {
+                "has_music": True,
+                "match_source": "title",
+                "checked_at": today,
+            }
+        # 2) 이미 예전에 본문 검사를 마친 글인 경우 (기록 재사용)
+        elif cache_key in checked_map:
+            cached_info = checked_map[cache_key]
+            if cached_info.get("has_music"):
+                match_source = cached_info.get("match_source", "body")
+        # 3) 처음 보는 글 & 최신 1~2페이지 & 관련 채용 제목인 경우 본문 검사
+        elif page_num <= DETAIL_MAX_PAGES and should_check_detail(title):
+            if not is_direct_link:
+                stats["js_links"] += 1
+            elif detail_state["count"] < MAX_DETAIL_FETCHES_PER_RUN:
+                time.sleep(DETAIL_DELAY)
+                detail_state["count"] += 1
+                stats["detail_checked"] += 1
+                has_music = fetch_detail_has_music(session, link)
+                if has_music is not None:
+                    checked_map[cache_key] = {
+                        "has_music": has_music,
+                        "match_source": "body" if has_music else "none",
+                        "checked_at": today,
+                    }
+                    if has_music:
+                        match_source = "body"
+            else:
+                stats["limit_skipped"] += 1
+
+        if not match_source:
+            continue
+
+        seen_jobs.add(job_key)
         school = extract_school_name(title)
 
         tags = []
@@ -109,19 +255,25 @@ def parse_jobs_from_soup(soup, region, url, seen_jobs):
             tags.append("시간강사")
         tag_str = ", ".join(tags) if tags else "음악채용"
 
+        if match_source == "title":
+            stats["title_matches"] += 1
+        else:
+            stats["body_matches"] += 1
+
         found.append({
             "region": region,
             "school": school,
             "title": title,
             "tag": tag_str,
+            "match_source": match_source,
             "date": date_str,
             "link": link,
         })
+
     return found
 
 
 def find_page_href(soup, base_url, page_num):
-    """페이지 번호 링크(<a href=...>) 탐색"""
     target_text = str(page_num)
     selectors = ".paging a, .pagination a, .page a, .board_page a, [class*='pag'] a, [class*='page_'] a"
     for a_tag in soup.select(selectors):
@@ -133,7 +285,6 @@ def find_page_href(soup, base_url, page_num):
 
 
 def find_form_strategies(soup, base_url):
-    """전자정부프레임워크 등 숨겨진 <form> 기반 페이지 이동 탐색"""
     strategies = []
     for form in soup.find_all("form"):
         base_data = {}
@@ -168,7 +319,6 @@ def find_form_strategies(soup, base_url):
 
 
 def fetch_with_strategy(session, url, page_num, prev_soup, strategy):
-    """탐색된 방식으로 특정 페이지 HTML 요청"""
     try:
         kind = strategy[0]
         if kind == "href_auto":
@@ -198,11 +348,18 @@ def fetch_with_strategy(session, url, page_num, prev_soup, strategy):
         return None
 
 
-def scrape_site(region, url):
+def scrape_site(region, url, cache, detail_state):
     results = []
     seen_jobs = set()
     seen_row_titles = set()
     session = requests.Session()
+    stats = {
+        "detail_checked": 0,
+        "title_matches": 0,
+        "body_matches": 0,
+        "js_links": 0,
+        "limit_skipped": 0,
+    }
 
     try:
         res = session.get(url, headers=HEADERS, timeout=15, verify=False)
@@ -221,7 +378,9 @@ def scrape_site(region, url):
         return results
 
     seen_row_titles.update(first_titles)
-    results.extend(parse_jobs_from_soup(first_soup, region, url, seen_jobs))
+    results.extend(
+        parse_jobs_from_soup(first_soup, region, url, 1, seen_jobs, session, cache, detail_state, stats)
+    )
     pages_loaded = 1
 
     prev_soup = first_soup
@@ -258,11 +417,23 @@ def scrape_site(region, url):
         if not next_soup:
             break
 
-        results.extend(parse_jobs_from_soup(next_soup, region, url, seen_jobs))
+        results.extend(
+            parse_jobs_from_soup(next_soup, region, url, page_num, seen_jobs, session, cache, detail_state, stats)
+        )
         prev_soup = next_soup
         pages_loaded += 1
 
-    print(f"[{region}] {pages_loaded}페이지 확인 / '{REQUIRED_KEYWORD}' 공고 {len(results)}건")
+    extra = []
+    if stats["js_links"]:
+        extra.append(f"JS링크 {stats['js_links']}건 생략")
+    if stats["limit_skipped"]:
+        extra.append(f"상한초과 {stats['limit_skipped']}건 다음회차 이월")
+    extra_str = f" ({', '.join(extra)})" if extra else ""
+
+    print(
+        f"[{region}] {pages_loaded}페이지 확인 / 신규 본문검사 {stats['detail_checked']}건 / "
+        f"'{REQUIRED_KEYWORD}' 공고 {len(results)}건 (제목 {stats['title_matches']}, 본문 {stats['body_matches']}){extra_str}"
+    )
     return results
 
 
@@ -292,13 +463,14 @@ def generate_html(jobs):
             safe_title = html.escape(job["title"])
             safe_date = html.escape(job["date"])
             safe_link = html.escape(job["link"], quote=True)
+            body_badge = '<span class="badge body-match">본문발견</span>' if job.get("match_source") == "body" else ""
 
             rows_html += f"""
             <tr data-region="{safe_region}">
                 <td><span class="badge region">{safe_region}</span></td>
                 <td><strong>{safe_school}</strong></td>
                 <td>
-                    <span class="badge type">{safe_tag}</span>
+                    <span class="badge type">{safe_tag}</span>{body_badge}
                     <a href="{safe_link}" target="_blank" rel="noopener noreferrer">{safe_title}</a>
                 </td>
                 <td>{safe_date}</td>
@@ -329,6 +501,7 @@ def generate_html(jobs):
         .badge {{ display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; }}
         .badge.region {{ background: #e0f2fe; color: #0369a1; }}
         .badge.type {{ background: #fef3c7; color: #b45309; margin-right: 6px; }}
+        .badge.body-match {{ background: #dcfce7; color: #15803d; margin-right: 6px; }}
         .btn {{ display: inline-block; padding: 5px 10px; background: #2563eb; color: #fff !important; border-radius: 6px; font-size: 12px; text-decoration: none !important; white-space: nowrap; }}
         .btn:hover {{ background: #1d4ed8; }}
     </style>
@@ -336,7 +509,7 @@ def generate_html(jobs):
 <body>
     <div class="container">
         <h1>🎵 전북 음악 교사·시간강사 채용 공고</h1>
-        <div class="meta">마지막 자동 업데이트: {now_str} | 검색 범위: 최근 {MAX_PAGES}페이지 | 총 {len(jobs)}건</div>
+        <div class="meta">마지막 자동 업데이트: {now_str} | 목록 {MAX_PAGES}페이지 · 본문 {DETAIL_MAX_PAGES}페이지 검사 | 총 {len(jobs)}건</div>
 
         <div class="filters" id="filters">
             {filter_buttons}
@@ -381,9 +554,18 @@ def generate_html(jobs):
 
 
 if __name__ == "__main__":
+    cache = load_cache()
+    detail_state = {"count": 0}
     all_jobs = []
+
     for region, url in SITES:
-        all_jobs.extend(scrape_site(region, url))
+        all_jobs.extend(scrape_site(region, url, cache, detail_state))
+
     all_jobs.sort(key=lambda x: x["date"] if x["date"] != "-" else "", reverse=True)
     generate_html(all_jobs)
-    print(f"총 {len(all_jobs)}건의 '{REQUIRED_KEYWORD}' 채용 공고를 업데이트했습니다.")
+    save_cache(cache)
+
+    print(
+        f"완료: 총 {len(all_jobs)}건 업데이트 / "
+        f"이번 신규 본문검사 {detail_state['count']}건 / 누적 기록 {len(cache['checked'])}건"
+    )
