@@ -3,32 +3,57 @@
     "전주|https://office.jbedu.kr/jeonjuedu/M01050902/view/7022157.do?s_idx=2": {
       "has_music": true,
       "match_source": "title",
-      "checked_at": "2026-12-30"
+      "checked_at": "2026-12-31"
     },
     "전주|https://office.jbedu.kr/jeonjuedu/M01050902/view/6940885.do?s_idx=5": {
       "has_music": true,
       "match_source": "title",
-      "checked_at": "2026-12-30"
+      "checked_at": "2026-12-31"
     },
     "완주|https://office.jbedu.kr/jbwje/M01040601/view/7028101.do": {
       "has_music": true,
       "match_source": "title",
-      "checked_at": "2026-12-30"
+      "checked_at": "2026-12-31"
     },
     "완주|https://office.jbedu.kr/jbwje/M01040601/view/6971490.do?s_idx=4": {
       "has_music": true,
       "match_source": "title",
-      "checked_at": "2026-12-30"
+      "checked_at": "2026-12-31"
     },
     "익산|https://office.jbedu.kr/jbise/M01040201/view/7030073.do": {
       "has_music": true,
       "match_source": "title",
-      "checked_at": "2026-12-30"
+      "checked_at": "2026-12-31"
     },
     "고창|https://office.jbedu.kr/gce/M01050701/view/6989488.do?s_idx=3": {
       "has_music": true,
       "match_source": "title",
-      "checked_at": "2026-12-30"
+      "checked_at": "2026-12-31"
+    },
+    "부안|https://office.jbedu.kr/jbbae/M01070801/view/6935503.do?s_idx=2": {
+      "has_music": true,
+      "match_source": "title",
+      "checked_at": "2026-12-31"
+    },
+    "익산|https://office.jbedu.kr/jbise/M01040201/view/7032127.do": {
+      "has_music": false,
+      "match_source": "none",
+      "checked_at": "2026-12-31"
+    },
+    "익산|https://office.jbedu.kr/jbise/M01040201/view/7028322.do?s_idx=2": {
+      "has_music": false,
+      "match_source": "none",
+      "checked_at": "2026-12-31"
+    },
+    "익산|https://office.jbedu.kr/jbise/M01040201/view/7028254.do?s_idx=2": {
+      "has_music": false,
+      "match_source": "none",
+      "checked_at": "2026-12-31"
+    },
+    "부안|https://office.jbedu.kr/jbbae/M01070801/view/7002199.do?s_idx=2": {
+      "has_music": false,
+      "match_source": "none",
+      "checked_at": "2026-12-31"
     },
     "전주|https://office.jbedu.kr/jeonjuedu/M01050902/view/7031047.do": {
       "has_music": false,
@@ -173,11 +198,6 @@
     "부안|https://office.jbedu.kr/jbbae/M01070801/view/6947908.do?s_idx=2": {
       "has_music": false,
       "match_source": "none",
-      "checked_at": "2026-12-30"
-    },
-    "부안|https://office.jbedu.kr/jbbae/M01070801/view/6935503.do?s_idx=2": {
-      "has_music": true,
-      "match_source": "title",
       "checked_at": "2026-12-30"
     },
     "부안|https://office.jbedu.kr/jbbae/M01070801/view/6934894.do?s_idx=2": {
