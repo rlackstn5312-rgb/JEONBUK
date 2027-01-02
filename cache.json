@@ -28,7 +28,12 @@
     "전주|https://office.jbedu.kr/jeonjuedu/M01050902/view/7022157.do?s_idx=2": {
       "has_music": true,
       "match_source": "title",
-      "checked_at": "2027-01-01"
+      "checked_at": "2027-01-02"
+    },
+    "전주|https://office.jbedu.kr/jeonjuedu/M01050902/view/7033470.do": {
+      "has_music": false,
+      "match_source": "none",
+      "checked_at": "2027-01-02"
     },
     "전주|https://office.jbedu.kr/jeonjuedu/M01050902/view/6940885.do?s_idx=5": {
       "has_music": true,
